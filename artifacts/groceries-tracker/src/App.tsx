@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { customFetch, setAuthTokenGetter, setBaseUrl, cloudEnabled, cloudSignOut, onCloudChange, refreshCloud } from '@workspace/api-client-react';
+import { customFetch, setAuthTokenGetter, setBaseUrl, cloudEnabled, cloudSessionToken, cloudSignOut, onCloudChange, refreshCloud } from '@workspace/api-client-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { categoryColor } from '@/lib/category-colors';
 import { useReceiptColumns } from '@/hooks/use-receipt-columns';
@@ -132,7 +132,7 @@ function LocalAccess({ children }: { children: ReactNode }) {
   const cloudRevision=useCloudRevision();
   useEffect(()=>{if(!cloudEnabled())return;const refresh=()=>{if(document.visibilityState==='visible')refreshCloud();};window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};},[]);
   const [host, setHost] = useState(() => new URLSearchParams(window.location.search).get('api') ?? localStorage.getItem('gt-host') ?? import.meta.env.VITE_API_URL ?? 'http://localhost:3000');
-  const [token, setToken] = useState(() => localStorage.getItem('gt-token') ?? '');
+  const [token, setToken] = useState(() => cloudEnabled() ? '' : localStorage.getItem('gt-token') ?? '');
   const [accountEmail, setAccountEmail] = useState(() => localStorage.getItem('gt-email') ?? '');
   const [accountDisplayName, setAccountDisplayName] = useState(() => localStorage.getItem('gt-display-name') ?? '');
   const [accountProfileImage, setAccountProfileImage] = useState(() => localStorage.getItem('gt-profile-image') ?? '');
@@ -150,6 +150,26 @@ function LocalAccess({ children }: { children: ReactNode }) {
   const [register, setRegister] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!cloudEnabled()) return;
+    let active = true;
+    void cloudSessionToken().then((sessionToken) => {
+      if (!active) return;
+      if (sessionToken) {
+        localStorage.setItem('gt-token', sessionToken);
+        setToken(sessionToken);
+      } else {
+        localStorage.removeItem('gt-token');
+        setToken('');
+      }
+    }).catch((cause) => {
+      console.error('Could not restore cloud session.', cause);
+      if (!active) return;
+      localStorage.removeItem('gt-token');
+      setToken('');
+    });
+    return () => { active = false; };
+  }, []);
   useEffect(() => { setBaseUrl(host.replace(/\/$/, '')); localStorage.setItem('gt-host', host); setAuthTokenGetter(() => token || null); }, [host, token]);
   useEffect(() => { document.documentElement.classList.toggle('dark', darkMode); localStorage.setItem('gt-dark-mode', String(darkMode)); }, [darkMode]);
   useEffect(() => {
